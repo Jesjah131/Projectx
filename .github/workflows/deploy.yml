@@ -1,6 +1,6 @@
 name: Testa och publicera
 on:
-  push: { branches: [main] }
+  push: { branches: [main, master] }
   workflow_dispatch:
   schedule: [{ cron: '23 3 * * 1' }] # färska ställen varje måndag
 permissions: { contents: read, pages: write, id-token: write }
