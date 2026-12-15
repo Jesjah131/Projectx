@@ -2,11 +2,10 @@ import { distanceM, formatDistance, walkMinutes } from '../domain/geo.ts';
 import { restriction } from '../domain/places.ts';
 import type { LatLng } from '../domain/types.ts';
 import type { PlaceWithStatus } from '../hooks/usePlaces.ts';
-import { directionsUrl, rememberVisit } from '../platform/index.ts';
 
 const kindText = { toilet: 'Toalett', urinal: 'Pissoar, bara stående', outdoor: 'Utomhus' };
 
-export function PlaceCard({ place: p, from, onRate }: { place: PlaceWithStatus; from: LatLng | null; onRate(): void }) {
+export function PlaceCard({ place: p, from, onRoute, onRate }: { place: PlaceWithStatus; from: LatLng | null; onRoute(): void; onRate(): void }) {
   const d = from && distanceM(from, p);
   const limit = restriction(p);
   const facts = [
@@ -29,9 +28,9 @@ export function PlaceCard({ place: p, from, onRate }: { place: PlaceWithStatus; 
       {p.openingHours && <p className="muted">Öppettider: {p.openingHours}</p>}
       <p className={`status ${p.status.level}`}>{p.status.text}</p>
       <div className="row">
-        <a className="primary" href={directionsUrl(p)} target="_blank" rel="noopener" onClick={() => rememberVisit(p)}>
+        <button className="primary" onClick={onRoute}>
           {p.kind === 'outdoor' ? 'Jag förstår, visa vägen' : 'Visa vägen'}
-        </a>
+        </button>
         <button className="soft" onClick={onRate}>Var det bra?</button>
       </div>
     </section>

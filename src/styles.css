@@ -69,3 +69,4 @@ button[aria-pressed=true]:not(.pin){background:var(--plum);color:#fff}
 fieldset{border:0;padding:0}legend{padding:0 0 6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}.chips button{padding:0 13px;border-radius:14px;background:var(--lilac);color:var(--plum);font-weight:600;font-size:15px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.credit{font-size:12px;color:var(--muted)}.credit a{color:inherit}

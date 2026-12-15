@@ -68,7 +68,9 @@ Beroenden går nedåt: `ui > hooks > data > domain`. `domain` importerar aldrig 
 - Utan Supabase sparas tummar och egna ställen bara i den egna webbläsaren. De flyttas inte över när Supabase kopplas in.
 - Nya ställen syns direkt för alla, utan granskning.
 - Adressökningen använder OpenStreetMaps Nominatim, som är till för måttlig trafik.
-- Gångtiden är uppskattad från fågelvägen. Vägbeskrivningen öppnas i Google Maps.
+- Gångtiden är uppskattad från fågelvägen. Vägvisaren i appen räknar på riktiga gångvägar.
+- Vägvisaren använder FOSSGIS öppna vägtjänst (högst ett anrop per sekund, ingen tung trafik). Start och mål skickas dit och loggas. Byt tjänst i `src/data/OsrmRoutes.ts` om appen växer.
+- Vägvisaren saknar röst och läser bara platsen när appen är framme på skärmen.
 - Uppgifterna från OpenStreetMap kan vara ofullständiga eller gamla. Okänt visas som okänt.
 
 Kartdata © OpenStreetMaps bidragsgivare (ODbL). Kartbilder från OpenFreeMap.

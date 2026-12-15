@@ -6,7 +6,7 @@ export const app = {
   /** Visas när vi inte får användarens position. */
   fallbackCenter: { lat: 59.3326, lng: 18.0649 },
   fallbackName: 'Stockholm',
-  mapStyle: 'https://tiles.openfreemap.org/styles/positron',
+  mapStyle: 'https://tiles.openfreemap.org/styles/liberty',
   /** Hur långt ut vi laddar och letar ställen. */
   searchRadiusM: 3000,
 } as const;

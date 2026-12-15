@@ -1,8 +1,9 @@
-import { LngLatBounds, Map as MapLibre, Marker, setWorkerUrl } from 'maplibre-gl';
+import { LngLatBounds, type GeoJSONSource, Map as MapLibre, Marker, setWorkerUrl } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { useEffect, useRef } from 'react';
 import { app } from '../config/app.ts';
+import { recolor } from '../config/mapStyle.ts';
 import { badge } from '../domain/places.ts';
 import type { LatLng, Place } from '../domain/types.ts';
 import { paths, PIN } from './icons.tsx';
@@ -21,7 +22,18 @@ interface Props {
   onLongPress(at: LatLng): void;
   /** I läget "lägg till" ligger nålen mitt i kartan, annars lämnar vi plats för kortet. */
   placing: boolean;
+  /** Vägen som ritas på kartan. */
+  route: LatLng[] | null;
+  /** Punkten kartan följer under vägvisning. */
+  follow: LatLng | null;
+  /** Användaren drar själv i kartan. */
+  onDrag(): void;
 }
+
+const line = (points: LatLng[] | null) => ({
+  type: 'Feature' as const, properties: {},
+  geometry: { type: 'LineString' as const, coordinates: (points ?? []).map((p) => [p.lng, p.lat]) },
+});
 
 const SVG = 'http://www.w3.org/2000/svg';
 function pinElement(p: Place, selected: boolean, onClick: () => void) {
@@ -52,17 +64,27 @@ function pinElement(p: Place, selected: boolean, onClick: () => void) {
   return el;
 }
 
-export function MapView({ focus, me, places, selectedId, onSelect, onMove, onLongPress, placing }: Props) {
+export function MapView({ focus, me, places, selectedId, onSelect, onMove, onLongPress, placing, route, follow, onDrag }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MapLibre | null>(null);
-  const latest = useRef({ onSelect, onMove, onLongPress, placing });
-  latest.current = { onSelect, onMove, onLongPress, placing };
+  const latest = useRef({ onSelect, onMove, onLongPress, placing, route, onDrag });
+  latest.current = { onSelect, onMove, onLongPress, placing, route, onDrag };
+  const following = useRef(false);
 
   useEffect(() => {
-    const m = new MapLibre({ container: box.current!, style: app.mapStyle, center: focus[0], zoom: 15, attributionControl: { compact: true } });
+    const m = new MapLibre({ container: box.current!, center: focus[0], zoom: 15, attributionControl: { compact: true } });
+    m.setStyle(app.mapStyle, { transformStyle: (_, next) => recolor(next) });
     m.touchZoomRotate.disableRotation();
     m.dragRotate.disable();
     m.on('moveend', () => { const c = m.getCenter(); latest.current.onMove({ lat: c.lat, lng: c.lng }); });
+    m.on('dragstart', () => latest.current.onDrag());
+    m.on('style.load', () => {
+      m.addSource('route', { type: 'geojson', data: line(latest.current.route) });
+      const labels = m.getStyle().layers.find((l) => l.type === 'symbol')?.id; // gatunamnen ska synas ovanpå vägen
+      const layout = { 'line-cap': 'round', 'line-join': 'round' } as const;
+      m.addLayer({ id: 'route-edge', type: 'line', source: 'route', layout, paint: { 'line-color': '#fff', 'line-width': 11 } }, labels);
+      m.addLayer({ id: 'route', type: 'line', source: 'route', layout, paint: { 'line-color': '#1463c9', 'line-width': 6 } }, labels);
+    });
     const press = (p: LatLng) => { if (!latest.current.placing) latest.current.onLongPress({ lat: p.lat, lng: p.lng }); };
     m.on('contextmenu', (e) => press(e.lngLat));
     // iPhone skickar ingen contextmenu-händelse, så långtryck mäts här.
@@ -99,6 +121,17 @@ export function MapView({ focus, me, places, selectedId, onSelect, onMove, onLon
     const h = m.getContainer().clientHeight;
     m.fitBounds(b, { padding: { top: Math.min(200, h * 0.25), bottom: Math.min(360, h * 0.48), left: 50, right: 50 }, maxZoom: 16.5, duration: 500 });
   }, [focus]);
+
+  // Innan kartstilen laddats finns ingen källa; då ritas vägen i style.load i stället.
+  useEffect(() => { map.current?.getSource<GeoJSONSource>('route')?.setData(line(route)); }, [route]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !follow) { following.current = false; return; }
+    // Zooma in när vi börjar följa, men rör inte användarens egen zoom sedan.
+    m.easeTo({ center: follow, offset: [0, -60], duration: 500, ...(following.current ? {} : { zoom: Math.max(m.getZoom(), 16.5) }) });
+    following.current = true;
+  }, [follow]);
 
   useEffect(() => {
     if (!map.current) return;

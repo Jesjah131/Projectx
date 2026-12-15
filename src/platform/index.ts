@@ -15,6 +15,17 @@ export function getLocation(): Promise<LatLng> {
   });
 }
 
+/** Följer platsen tills man anropar funktionen som kommer tillbaka. */
+export function watchLocation(onMove: (p: LatLng & { accuracyM: number }) => void, onError: (e: LocationError) => void): () => void {
+  if (!navigator.geolocation) { onError('unavailable'); return () => {}; }
+  const id = navigator.geolocation.watchPosition(
+    (p) => onMove({ lat: p.coords.latitude, lng: p.coords.longitude, accuracyM: p.coords.accuracy }),
+    (e) => onError(e.code === e.PERMISSION_DENIED ? 'denied' : 'unavailable'),
+    { enableHighAccuracy: true, timeout: 15_000, maximumAge: 5_000 },
+  );
+  return () => navigator.geolocation.clearWatch(id);
+}
+
 export const directionsUrl = (p: LatLng) =>
   `https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=${p.lat},${p.lng}`;
 

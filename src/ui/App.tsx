@@ -4,13 +4,15 @@ import { contributions } from '../data/index.ts';
 import { distanceM } from '../domain/geo.ts';
 import { matches, nearest } from '../domain/places.ts';
 import type { Filter, LatLng } from '../domain/types.ts';
-import { usePlaces } from '../hooks/usePlaces.ts';
-import { clearVisit, getLocation, pendingVisit, type LocationError } from '../platform/index.ts';
+import { usePlaces, type PlaceWithStatus } from '../hooks/usePlaces.ts';
+import { useRoute } from '../hooks/useRoute.ts';
+import { clearVisit, getLocation, pendingVisit, rememberVisit, type LocationError } from '../platform/index.ts';
 import { AddPin, AddPlace, AddressSearch } from './AddPlace.tsx';
 import { AskBar } from './AskBar.tsx';
 import { Icon } from './icons.tsx';
 import { MapView } from './MapView.tsx';
 import { PlaceCard } from './PlaceCard.tsx';
+import { RouteCard } from './RouteCard.tsx';
 
 const filterLabels: [Filter, string][] = [['pee', 'Kiss'], ['poo', 'Bajs'], ['seated', 'Sitta'], ['free', 'Gratis'], ['wheelchair', 'Rullstol']];
 const MAX_PINS = 150;
@@ -25,6 +27,9 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [ask, setAsk] = useState<{ id: string; name: string } | null>(() => pendingVisit());
+  const [target, setTarget] = useState<PlaceWithStatus | null>(null);
+  const [follow, setFollow] = useState(true);
+  const nav = useRoute(target);
   const { places, error, offline, loading, reload } = usePlaces(view, app.searchRadiusM);
 
   const locate = useCallback(() => getLocation().then(
@@ -49,6 +54,9 @@ export function App() {
       .sort((a, b) => a.d - b.d).slice(0, MAX_PINS).map((x) => x.p);
   }, [places, filters, query, view]);
 
+  // Under vägvisning visas bara målet, och kartflyttar hämtar inga nya ställen.
+  const pins = useMemo(() => (target ? [target] : shown), [target, shown]);
+
   const near = useMemo(() => nearest(shown, me ?? view, app.searchRadiusM), [shown, me, view]);
   const selected = shown.find((p) => p.id === selectedId) ?? near;
 
@@ -64,13 +72,23 @@ export function App() {
     setSelectedId(id);
     if (p) setFocus([p]); // ett högt kort ska inte täcka nålen man just valt
   };
+  const startRoute = (p: PlaceWithStatus) => { rememberVisit(p); setFollow(true); setTarget(p); };
+  const endRoute = () => {
+    if (!target) return;
+    const at = nav.position ?? me;
+    if (at) setMe(at);
+    setSelectedId(target.id); setTarget(null);
+    setView(at ?? target); setFocus([at ?? target]);
+  };
   const addAt = (p: LatLng) => { setView(p); setFocus([p]); setAdding(true); };
   const toggle = (f: Filter) => { setSelectedId(null); setFilters((fs) => (fs.includes(f) ? fs.filter((x) => x !== f) : [...fs, f])); };
   const closeAsk = useCallback(() => { clearVisit(); setAsk(null); }, []);
 
   return (
     <main className={adding ? 'adding' : ''}>
-      <MapView focus={focus} me={me} places={shown} selectedId={adding ? null : selected?.id ?? null} onSelect={(id) => { if (!adding) select(id); }} onMove={setView} onLongPress={addAt} placing={adding} />
+      <MapView focus={focus} me={nav.position ?? me} places={pins} selectedId={adding ? null : (target ?? selected)?.id ?? null}
+        onSelect={(id) => { if (!adding && !target) select(id); }} onMove={(c) => { if (!target) setView(c); }} onLongPress={(p) => { if (!target) addAt(p); }} placing={adding}
+        route={nav.route?.points ?? null} follow={target && follow ? nav.position : null} onDrag={() => setFollow(false)} />
 
       {adding ? <>
         <AddPin />
@@ -81,7 +99,10 @@ export function App() {
             setFilters([]); setQuery(''); setSelectedId(p.id); setFocus([p]); setAdding(false); reload();
           }} />
         </div>
-      </> : <>
+      </> : target ? <div className="bottom">
+        {!follow && <div className="row actions"><span /><button className="round" aria-label="Följ min plats" onClick={() => setFollow(true)}><Icon name="locate" /></button></div>}
+        <RouteCard place={target} progress={nav.progress} locationError={nav.locationError} failed={nav.failed} onRetry={nav.retry} onClose={endRoute} />
+      </div> : <>
         <header>
           <div className="search"><Icon name="search" />
             <input type="search" aria-label="Sök ställe i närheten" placeholder="Sök ställe i närheten" value={query} onChange={(e) => { setQuery(e.target.value); setSelectedId(null); }} />
@@ -105,7 +126,7 @@ export function App() {
               <button className="round" aria-label="Lägg till ställe" onClick={() => addAt(view)}><Icon name="plus" /></button>
             </span>
           </div>
-          {selected ? <PlaceCard place={selected} from={me} onRate={() => setAsk({ id: selected.id, name: selected.name })} />
+          {selected ? <PlaceCard place={selected} from={me} onRoute={() => startRoute(selected)} onRate={() => setAsk({ id: selected.id, name: selected.name })} />
             : loading ? <section className="card"><p role="status">Letar ställen …</p></section>
             : error ? <section className="card"><h1>Kartans ställen gick inte att hämta</h1><p className="muted">Kontrollera uppkopplingen och försök igen.</p><button className="primary" onClick={reload}>Försök igen</button></section>
             : <section className="card"><h1>Inget ställe här</h1>
