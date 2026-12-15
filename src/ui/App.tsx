@@ -1,0 +1,119 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { app } from '../config/app.ts';
+import { contributions } from '../data/index.ts';
+import { distanceM } from '../domain/geo.ts';
+import { matches, nearest } from '../domain/places.ts';
+import type { Filter, LatLng } from '../domain/types.ts';
+import { usePlaces } from '../hooks/usePlaces.ts';
+import { clearVisit, getLocation, pendingVisit, type LocationError } from '../platform/index.ts';
+import { AddPin, AddPlace, AddressSearch } from './AddPlace.tsx';
+import { AskBar } from './AskBar.tsx';
+import { Icon } from './icons.tsx';
+import { MapView } from './MapView.tsx';
+import { PlaceCard } from './PlaceCard.tsx';
+
+const filterLabels: [Filter, string][] = [['pee', 'Kiss'], ['poo', 'Bajs'], ['seated', 'Sitta'], ['free', 'Gratis'], ['wheelchair', 'Rullstol']];
+const MAX_PINS = 150;
+
+export function App() {
+  const [me, setMe] = useState<LatLng | null>(null);
+  const [locationError, setLocationError] = useState<LocationError | null>(null);
+  const [focus, setFocus] = useState<LatLng[]>([app.fallbackCenter]);
+  const [view, setView] = useState<LatLng>(app.fallbackCenter);
+  const [filters, setFilters] = useState<Filter[]>([]);
+  const [query, setQuery] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [ask, setAsk] = useState<{ id: string; name: string } | null>(() => pendingVisit());
+  const { places, error, offline, loading, reload } = usePlaces(view, app.searchRadiusM);
+
+  const locate = useCallback(() => getLocation().then(
+    (p) => { setMe(p); setFocus([p]); setView(p); setLocationError(null); return p; },
+    (e: LocationError) => { setLocationError(e); return null; },
+  ), []);
+  useEffect(() => { void locate(); }, [locate]);
+
+  // Fråga när man kommer tillbaka till appen, inte med en notis.
+  useEffect(() => {
+    const check = () => { if (document.visibilityState === 'visible') setAsk((a) => a ?? pendingVisit()); };
+    document.addEventListener('visibilitychange', check);
+    return () => document.removeEventListener('visibilitychange', check);
+  }, []);
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return places
+      .filter((p) => matches(p, filters) && (!q || p.name.toLowerCase().includes(q)))
+      .map((p) => ({ p, d: distanceM(view, p) }))
+      .filter((x) => x.d <= app.searchRadiusM)
+      .sort((a, b) => a.d - b.d).slice(0, MAX_PINS).map((x) => x.p);
+  }, [places, filters, query, view]);
+
+  const near = useMemo(() => nearest(shown, me ?? view, app.searchRadiusM), [shown, me, view]);
+  const selected = shown.find((p) => p.id === selectedId) ?? near;
+
+  const go = async () => {
+    const from = await locate();
+    const best = nearest(places.filter((p) => matches(p, filters)), from ?? view, app.searchRadiusM);
+    if (best) setFocus([from ?? view, best]);
+    setQuery('');
+    setSelectedId(from ? null : best?.id ?? null); // null = följ närmaste, även när ny data laddas
+  };
+  const select = (id: string) => {
+    const p = shown.find((x) => x.id === id);
+    setSelectedId(id);
+    if (p) setFocus([p]); // ett högt kort ska inte täcka nålen man just valt
+  };
+  const addAt = (p: LatLng) => { setView(p); setFocus([p]); setAdding(true); };
+  const toggle = (f: Filter) => { setSelectedId(null); setFilters((fs) => (fs.includes(f) ? fs.filter((x) => x !== f) : [...fs, f])); };
+  const closeAsk = useCallback(() => { clearVisit(); setAsk(null); }, []);
+
+  return (
+    <main className={adding ? 'adding' : ''}>
+      <MapView focus={focus} me={me} places={shown} selectedId={adding ? null : selected?.id ?? null} onSelect={(id) => { if (!adding) select(id); }} onMove={setView} onLongPress={addAt} placing={adding} />
+
+      {adding ? <>
+        <AddPin />
+        <AddressSearch near={view} onPick={(p) => { setView(p); setFocus([p]); }} />
+        <div className="bottom">
+          <AddPlace at={view} onCancel={() => setAdding(false)} onSave={async (draft) => {
+            const p = await contributions.addPlace(draft);
+            setFilters([]); setQuery(''); setSelectedId(p.id); setFocus([p]); setAdding(false); reload();
+          }} />
+        </div>
+      </> : <>
+        <header>
+          <div className="search"><Icon name="search" />
+            <input type="search" aria-label="Sök ställe i närheten" placeholder="Sök ställe i närheten" value={query} onChange={(e) => { setQuery(e.target.value); setSelectedId(null); }} />
+          </div>
+          <div className="filters" role="group" aria-label="Filter">
+            {filterLabels.map(([f, label]) => <button key={f} aria-pressed={filters.includes(f)} onClick={() => toggle(f)}>{label}</button>)}
+          </div>
+          {locationError && !me && <p className="notice" role="status">
+            {locationError === 'denied' ? 'Appen får inte se din plats.' : 'Vi hittar inte din plats just nu.'} Dra i kartan, så letar vi där i stället.
+          </p>}
+          {offline && <p className="notice" role="status">Andras ställen och tummar gick inte att hämta just nu.</p>}
+        </header>
+
+        <div className="bottom">
+          {ask && <AskBar key={ask.id} name={ask.name} onClose={closeAsk}
+            onVote={async (value, reason) => { await contributions.vote({ placeId: ask.id, value, reason }); clearVisit(); reload(); }} />}
+          <div className="row actions">
+            <button className="go" onClick={() => void go()}><Icon name="drop" size={24} flip />{app.goLabel}</button>
+            <span className="row">
+              <button className="round" aria-label="Visa min plats" onClick={() => void locate()}><Icon name="locate" /></button>
+              <button className="round" aria-label="Lägg till ställe" onClick={() => addAt(view)}><Icon name="plus" /></button>
+            </span>
+          </div>
+          {selected ? <PlaceCard place={selected} from={me} onRate={() => setAsk({ id: selected.id, name: selected.name })} />
+            : loading ? <section className="card"><p role="status">Letar ställen …</p></section>
+            : error ? <section className="card"><h1>Kartans ställen gick inte att hämta</h1><p className="muted">Kontrollera uppkopplingen och försök igen.</p><button className="primary" onClick={reload}>Försök igen</button></section>
+            : <section className="card"><h1>Inget ställe här</h1>
+                <p className="muted">{filters.length || query ? 'Ta bort ett filter eller sök på något annat.' : 'Vi känner inte till något inom 3 km. Dra i kartan eller lägg till ett.'}</p>
+                {(filters.length > 0 || query) && <button className="primary" onClick={() => { setFilters([]); setQuery(''); }}>Visa alla ställen</button>}
+              </section>}
+        </div>
+      </>}
+    </main>
+  );
+}

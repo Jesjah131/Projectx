@@ -1,0 +1,48 @@
+name: Testa och publicera
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+  schedule: [{ cron: '23 3 * * 1' }] # färska ställen varje måndag
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      # Ställena sparas mellan körningar så att vi bara frågar OpenStreetMap vid behov.
+      - id: places
+        uses: actions/cache/restore@v6
+        with:
+          path: public/data
+          key: places-${{ github.run_id }}
+          restore-keys: places-
+      - id: import
+        if: github.event_name != 'push' || steps.places.outputs.cache-matched-key == ''
+        run: npm run data
+        continue-on-error: true
+      - if: steps.import.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: public/data
+          key: places-${{ github.run_id }}
+      - name: Stoppa om det inte finns några ställen att visa
+        run: test -f public/data/index.json
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_KEY: ${{ vars.VITE_SUPABASE_KEY }}
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: dist }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: '${{ steps.out.outputs.page_url }}' }
+    steps:
+      - id: out
+        uses: actions/deploy-pages@v5
