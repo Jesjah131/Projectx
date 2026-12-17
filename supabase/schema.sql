@@ -98,3 +98,89 @@ $$;
 revoke all on function public.cast_vote(text, int, text), public.get_votes(text[]) from public, anon, authenticated;
 grant execute on function public.cast_vote(text, int, text) to authenticated;
 grant execute on function public.get_votes(text[]) to anon, authenticated;
+
+-- Kommentarer: fri text från vem som helst. Tabellerna nås bara via funktionerna, som aldrig visar vem som skrev eller röstade.
+create table if not exists public.comments (
+  id uuid primary key default gen_random_uuid(),
+  place_id text not null check (place_id ~ '^(osm-[nwr][0-9]{1,15}|user-[0-9a-f-]{36})$'),
+  body text not null check (char_length(btrim(body)) between 1 and 200 and body !~* '(https?://|www\.)'),
+  author uuid not null references auth.users (id) on delete cascade,
+  -- Sätt till true i Table Editor för att dölja en olämplig kommentar.
+  hidden boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists comments_place on public.comments (place_id);
+create index if not exists comments_author on public.comments (author, created_at);
+
+create table if not exists public.comment_likes (
+  comment_id uuid not null references public.comments (id) on delete cascade,
+  liker uuid not null references auth.users (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (comment_id, liker)
+);
+create index if not exists comment_likes_liker on public.comment_likes (liker, created_at);
+-- 1 = tumme upp, -1 = tumme ner.
+alter table public.comment_likes add column if not exists value smallint not null default 1 check (value in (1, -1));
+
+alter table public.comments enable row level security;
+alter table public.comment_likes enable row level security;
+revoke all on public.comments, public.comment_likes from public, anon, authenticated;
+
+create or replace function public.get_comments(p_place text) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id', t.id, 'text', t.body, 'likes', t.likes, 'dislikes', t.dislikes, 'myVote', t.my_vote, 'mine', t.mine,
+    'at', floor(extract(epoch from t.created_at) * 1000)::bigint) order by t.likes desc, t.dislikes, t.created_at desc), '[]'::jsonb)
+  from (
+    select c.id, c.body, c.created_at, coalesce(c.author = auth.uid(), false) as mine,
+      (select count(*) from public.comment_likes l where l.comment_id = c.id and l.value = 1) as likes,
+      (select count(*) from public.comment_likes l where l.comment_id = c.id and l.value = -1) as dislikes,
+      coalesce((select l.value from public.comment_likes l where l.comment_id = c.id and l.liker = auth.uid()), 0) as my_vote
+    from public.comments c
+    where c.place_id = p_place and not c.hidden
+    order by likes desc, dislikes, c.created_at desc limit 50
+  ) t
+$$;
+
+create or replace function public.add_comment(p_place text, p_text text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Inte inloggad'; end if;
+  if (select count(*) from public.comments c where c.author = me and c.created_at > now() - interval '1 day') >= 10 then
+    raise exception 'För många kommentarer på ett dygn';
+  end if;
+  insert into public.comments (place_id, body, author) values (p_place, btrim(p_text), me);
+end $$;
+
+drop function if exists public.like_comment(uuid, boolean); -- ersatt av vote_comment
+-- p_value: 1 = tumme upp, -1 = tumme ner, 0 = ta bort min tumme.
+create or replace function public.vote_comment(p_comment uuid, p_value int) returns void
+language plpgsql security definer set search_path = '' as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Inte inloggad'; end if;
+  if p_value = 0 then
+    delete from public.comment_likes l where l.comment_id = p_comment and l.liker = me;
+    return;
+  end if;
+  if not exists (select 1 from public.comments c where c.id = p_comment and not c.hidden and c.author <> me) then
+    raise exception 'Kommentaren går inte att rösta på';
+  end if;
+  if (select count(*) from public.comment_likes l where l.liker = me and l.comment_id <> p_comment and l.created_at > now() - interval '1 day') >= 100 then
+    raise exception 'För många på ett dygn';
+  end if;
+  insert into public.comment_likes (comment_id, liker, value) values (p_comment, me, p_value)
+  on conflict (comment_id, liker) do update set value = excluded.value;
+end $$;
+
+-- En dold kommentar får ligga kvar, så att gränsen per dygn och underlaget inte går att radera bort.
+create or replace function public.delete_comment(p_comment uuid) returns void
+language sql security definer set search_path = '' as $$
+  delete from public.comments c where c.id = p_comment and c.author = auth.uid() and not c.hidden
+$$;
+
+revoke all on function public.get_comments(text), public.add_comment(text, text), public.vote_comment(uuid, int), public.delete_comment(uuid)
+  from public, anon, authenticated;
+grant execute on function public.get_comments(text) to anon, authenticated;
+grant execute on function public.add_comment(text, text), public.vote_comment(uuid, int), public.delete_comment(uuid) to authenticated;

@@ -1,3 +1,4 @@
+import { sortComments, type Comment } from '../domain/comments.ts';
 import { addVote } from '../domain/status.ts';
 import type { Place, Vote } from '../domain/types.ts';
 import type { ContributionStore } from './PlaceSource.ts';
@@ -35,5 +36,19 @@ export class LocalStore implements ContributionStore {
   }
   async vote(v: Omit<Vote, 'voter' | 'at'>) {
     this.write('votes', addVote(this.allVotes(), { ...v, voter: this.voter(), at: Date.now() }));
+  }
+
+  // Här finns bara ens egna kommentarer, och egna går inte att rösta på.
+  private allComments() { return this.read<Record<string, Comment[]>>('comments', {}); }
+  async comments(placeId: string) { return sortComments(this.allComments()[placeId] ?? []); }
+  async addComment(placeId: string, text: string) {
+    const all = this.allComments();
+    const comment: Comment = { id: crypto.randomUUID(), text, likes: 0, dislikes: 0, myVote: 0, mine: true, at: Date.now() };
+    this.write('comments', { ...all, [placeId]: [...(all[placeId] ?? []), comment] });
+  }
+  async voteComment() { /* inget att rösta på */ }
+  async deleteComment(placeId: string, id: string) {
+    const all = this.allComments();
+    this.write('comments', { ...all, [placeId]: (all[placeId] ?? []).filter((c) => c.id !== id) });
   }
 }

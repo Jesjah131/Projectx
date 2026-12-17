@@ -79,3 +79,76 @@ describe('tummar', () => {
     await expect(vote(A, '<script>', 1)).rejects.toThrow();
   });
 });
+
+describe('kommentarer', () => {
+  const add = (uid: string | null, text: string, place = 'osm-n9') => as('authenticated', uid, 'select public.add_comment($1, $2)', [place, text]);
+  const like = (uid: string | null, id: unknown, value = 1) => as('authenticated', uid, 'select public.vote_comment($1, $2)', [id, value]);
+  const read = async (uid: string | null = null) =>
+    (await as(uid ? 'authenticated' : 'anon', uid, `select public.get_comments('osm-n9') as c`))[0].c as Record<string, unknown>[];
+
+  it('mest gillade först, och ingen ser vem som skrev', async () => {
+    await add(A, 'Koden står på kvittot');
+    await add(A, 'Nyare');
+    const first = (await read()).find((c) => c.text === 'Koden står på kvittot')!;
+    await like(B, first.id);
+    await like(B, first.id); // två gånger räknas som en
+    const seen = await read(B);
+    expect(seen.map((c) => c.text)).toEqual(['Koden står på kvittot', 'Nyare']);
+    expect(seen[0]).toMatchObject({ likes: 1, dislikes: 0, myVote: 1, mine: false });
+    expect((await read(A))[0]).toMatchObject({ myVote: 0, mine: true });
+    expect((await read())[0]).toMatchObject({ myVote: 0, mine: false });
+    expect(JSON.stringify(seen)).not.toContain(A);
+    await like(B, first.id, 0);
+    expect((await read()).every((c) => c.likes === 0)).toBe(true);
+  });
+  it('tumme ner ersätter tumme upp, och flest tummar upp ligger först', async () => {
+    const [first, second] = await read();
+    await like(B, first.id);
+    await like(B, first.id, -1);
+    expect((await read(B)).find((c) => c.id === first.id)).toMatchObject({ likes: 0, dislikes: 1, myVote: -1 });
+    expect((await read())[0].id).toBe(second.id);
+    await like(B, first.id, 0);
+    await expect(like(B, first.id, 5)).rejects.toThrow();
+  });
+  it('databasen från första versionen går att uppgradera', async () => {
+    const old = new PGlite();
+    await old.exec(`create role anon; create role authenticated; create schema auth; create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as $$ select null::uuid $$; insert into auth.users values ('${A}'), ('${B}');`);
+    await old.exec(schema);
+    await old.exec(`alter table public.comment_likes drop column value;
+      create function public.like_comment(uuid, boolean) returns void language sql as $$ select $$;
+      insert into public.comments (id, place_id, body, author) values ('${A}', 'osm-n1', 'Gammal', '${A}');
+      insert into public.comment_likes (comment_id, liker) values ('${A}', '${B}');`);
+    await old.exec(schema);
+    const { rows } = await old.query<{ c: unknown[] }>(`select public.get_comments('osm-n1') as c`);
+    expect(rows[0].c[0]).toMatchObject({ text: 'Gammal', likes: 1, dislikes: 0 });
+  }, 60_000);
+  it('egna går inte att rösta på, andras går inte att ta bort', async () => {
+    const id = (await read())[0].id;
+    await expect(like(A, id)).rejects.toThrow(/rösta/);
+    await as('authenticated', B, 'select public.delete_comment($1)', [id]);
+    expect(await read()).toHaveLength(2);
+    await as('authenticated', A, 'select public.delete_comment($1)', [id]);
+    expect(await read()).toHaveLength(1);
+  });
+  it('dolda syns inte och går inte att rösta på', async () => {
+    const id = (await read())[0].id;
+    await db.query('update public.comments set hidden = true where id = $1', [id]);
+    expect(await read()).toEqual([]);
+    await expect(like(B, id)).rejects.toThrow(/rösta/);
+  });
+  it('tabellerna går inte att nå direkt, och utan inloggning går det bara att läsa', async () => {
+    for (const t of ['comments', 'comment_likes'])
+      for (const role of ['anon', 'authenticated'] as const) await expect(as(role, A, `select * from public.${t}`)).rejects.toThrow(/permission/);
+    await expect(as('anon', null, `select public.add_comment('osm-n9', 'x')`)).rejects.toThrow(/permission/);
+    await expect(add(null, 'x')).rejects.toThrow(/inloggad/);
+  });
+  it('stoppar tomt, för långt, länkar och fel ställe', async () => {
+    for (const bad of ['  ', 'x'.repeat(201), 'kolla https://spam.se', 'WWW.spam.se']) await expect(add(B, bad)).rejects.toThrow();
+    await expect(add(B, 'x', '<script>')).rejects.toThrow();
+  });
+  it('högst 10 per dygn', async () => {
+    for (let i = 0; i < 10; i++) await add(B, `Nr ${i}`, 'osm-n10');
+    await expect(add(B, 'För mycket', 'osm-n10')).rejects.toThrow(/För många/);
+  });
+});

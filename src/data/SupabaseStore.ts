@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { sortComments, type Comment, type CommentVote } from '../domain/comments.ts';
 import type { LatLng, Place, Vote } from '../domain/types.ts';
 import type { ContributionStore } from './PlaceSource.ts';
 
@@ -23,6 +24,7 @@ export class SupabaseStore implements ContributionStore {
   private db: SupabaseClient;
   private signingIn?: Promise<void>;
   private areas = new Map<string, { at: number; places: Promise<Place[]> }>();
+  private commentCache = new Map<string, { at: number; comments: Promise<Comment[]> }>();
   private voteCache = new Map<string, { at: number; votes: Vote[] }>();
 
   constructor(url: string, key: string) { this.db = createClient(url, key); }
@@ -88,4 +90,27 @@ export class SupabaseStore implements ContributionStore {
     if (error) throw error;
     this.voteCache.delete(v.placeId);
   }
+
+  comments(placeId: string): Promise<Comment[]> {
+    const hit = this.commentCache.get(placeId);
+    if (hit && Date.now() - hit.at < FRESH_MS) return hit.comments;
+    const comments = (async () => {
+      const { data, error } = await this.db.rpc('get_comments', { p_place: placeId });
+      if (error) throw error;
+      return sortComments(data as Comment[]);
+    })();
+    this.commentCache.set(placeId, { at: Date.now(), comments });
+    comments.catch(() => this.commentCache.delete(placeId));
+    return comments;
+  }
+
+  private async changeComment(placeId: string, fn: string, args: Record<string, unknown>) {
+    await this.signIn();
+    const { error } = await this.db.rpc(fn, args);
+    if (error) throw error;
+    this.commentCache.delete(placeId);
+  }
+  addComment(placeId: string, text: string) { return this.changeComment(placeId, 'add_comment', { p_place: placeId, p_text: text }); }
+  voteComment(placeId: string, id: string, value: CommentVote) { return this.changeComment(placeId, 'vote_comment', { p_comment: id, p_value: value }); }
+  deleteComment(placeId: string, id: string) { return this.changeComment(placeId, 'delete_comment', { p_comment: id }); }
 }

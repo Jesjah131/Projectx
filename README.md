@@ -30,7 +30,8 @@ Utan de här stegen fungerar appen, men bidrag stannar i den egna webbläsaren.
 6. För den publicerade sidan: lägg in samma två namn på GitHub under **Settings > Secrets and variables > Actions > Variables**.
 
 Nyckeln `sb_secret_...` (eller `service_role`) ska aldrig in i projektet. Bygget stoppas om den hamnar i `VITE_SUPABASE_KEY`.
-Ta bort ett olämpligt ställe: öppna tabellen `places` i Supabase och sätt `hidden` till `true`.
+Ta bort ett olämpligt ställe: öppna tabellen `places` i Supabase och sätt `hidden` till `true`. Samma sak för en kommentar i tabellen `comments`.
+När `supabase/schema.sql` har ändrats: kör hela filen igen i SQL Editor **innan** du publicerar. Inget som redan sparats försvinner.
 
 ## Publicera på GitHub Pages
 
@@ -66,7 +67,7 @@ Beroenden går nedåt: `ui > hooks > data > domain`. `domain` importerar aldrig 
 ## Begränsningar i den här versionen
 
 - Utan Supabase sparas tummar och egna ställen bara i den egna webbläsaren. De flyttas inte över när Supabase kopplas in.
-- Nya ställen syns direkt för alla, utan granskning.
+- Nya ställen och kommentarer syns direkt för alla, utan granskning.
 - Adressökningen använder OpenStreetMaps Nominatim, som är till för måttlig trafik.
 - Gångtiden är uppskattad från fågelvägen. Vägvisaren i appen räknar på riktiga gångvägar.
 - Vägvisaren använder FOSSGIS öppna vägtjänst (högst ett anrop per sekund, ingen tung trafik). Start och mål skickas dit och loggas. Byt tjänst i `src/data/OsrmRoutes.ts` om appen växer.

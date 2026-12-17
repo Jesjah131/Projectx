@@ -39,6 +39,9 @@ async function main({ url, key }: SupabaseConfig): Promise<boolean> {
     }),
     await check('Läsa ställen', schema, () => store.around(app.fallbackCenter, app.searchRadiusM)),
     await check('Läsa tummar', schema, () => store.votes(['osm-n1'])),
+    await check('Läsa kommentarer', schema, () => store.comments('osm-n1')),
+    await check('Vem som kommenterat är skyddat', schema, () => denied('/rest/v1/comments?select=author&limit=1')),
+    await check('Tummar på kommentarer är skyddade', schema, () => denied('/rest/v1/comment_likes?select=value&limit=1')),
     await check('Röster är skyddade', schema, () => denied('/rest/v1/votes?select=voter&limit=1')),
     await check('Vem som lagt till är skyddat', schema, () => denied('/rest/v1/places?select=created_by&limit=1')),
   ];

@@ -3,6 +3,7 @@ import { fromOsm } from '../src/data/osm.ts';
 import { tileKey, tilesAround } from '../src/data/tiles.ts';
 import { distanceM } from '../src/domain/geo.ts';
 import { badge, matches, nearest } from '../src/domain/places.ts';
+import { cleanComment, commentProblem, sortComments, type Comment } from '../src/domain/comments.ts';
 import { addVote, summarize } from '../src/domain/status.ts';
 import type { Place, Vote } from '../src/domain/types.ts';
 
@@ -54,6 +55,19 @@ describe('status', () => {
     const v = addVote([vote()], vote({ value: -1, at: now + 1000 }));
     expect(v).toHaveLength(1);
     expect(addVote(v, vote({ at: now + DAY }))).toHaveLength(2);
+  });
+});
+
+describe('kommentarer', () => {
+  it('mest gillade först, sedan nyast', () => {
+    const c = (id: string, likes: number, at: number, dislikes = 0): Comment => ({ id, likes, dislikes, at, text: id, myVote: 0, mine: false });
+    expect(sortComments([c('ogillad', 0, 9, 2), c('gammal', 0, 1), c('ny', 0, 2), c('gillad', 3, 0)]).map((x) => x.id)).toEqual(['gillad', 'ny', 'gammal', 'ogillad']);
+  });
+  it('städar och stoppar länkar och för lång text', () => {
+    expect(cleanComment('  en\n\n rad ')).toBe('en rad');
+    expect(commentProblem('Koden är 1234')).toBeNull();
+    expect(commentProblem('se www.spam.se')).toMatch(/Länkar/);
+    expect(commentProblem('x'.repeat(201))).toMatch(/200/);
   });
 });
 

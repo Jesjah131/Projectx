@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import type { Access, Kind, LatLng, Place } from '../domain/types.ts';
 import { isShared } from '../data/index.ts';
 import { searchAddress, type Address } from '../data/geocode.ts';
+import { cleanComment, commentProblem } from '../domain/comments.ts';
+import { CommentField } from './Comments.tsx';
 import { Icon, PIN } from './icons.tsx';
 
 type Draft = Omit<Place, 'id' | 'source'>;
@@ -43,16 +45,17 @@ export function AddressSearch({ near, onPick }: { near: LatLng; onPick(p: LatLng
   );
 }
 
-export function AddPlace({ at, onSave, onCancel }: { at: LatLng; onSave(p: Draft): Promise<void>; onCancel(): void }) {
+export function AddPlace({ at, onSave, onCancel }: { at: LatLng; onSave(p: Draft, comment: string): Promise<void>; onCancel(): void }) {
   const [name, setName] = useState('');
   const [kind, setKind] = useState<Kind>('toilet');
   const [use, setUse] = useState<'both' | 'pee' | 'poo'>('both');
   const [rule, setRule] = useState<Access | 'fee'>('open');
+  const [comment, setComment] = useState('');
   const [state, setState] = useState<'idle' | 'busy' | 'failed'>('idle');
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (state === 'busy' || !name.trim()) return;
+    if (state === 'busy' || !name.trim() || commentProblem(comment)) return;
     setState('busy');
     const peeOnly = kind === 'urinal';
     onSave({
@@ -62,7 +65,7 @@ export function AddPlace({ at, onSave, onCancel }: { at: LatLng; onSave(p: Draft
       // "Vet inte" får inte bli gratis, och en gästtoalett kräver ofta köp.
       fee: rule === 'fee' ? true : rule === 'unknown' || rule === 'customers' ? null : false,
       wheelchair: null, changingTable: null,
-    }).catch(() => setState('failed'));
+    }, cleanComment(comment)).catch(() => setState('failed'));
   };
 
   return (
@@ -74,6 +77,7 @@ export function AddPlace({ at, onSave, onCancel }: { at: LatLng; onSave(p: Draft
       <Choice<Kind> label="Vad är det?" value={kind} onChange={setKind} options={[['toilet', 'Toalett'], ['urinal', 'Pissoar'], ['outdoor', 'Utomhus']]} />
       {kind !== 'urinal' && <Choice<'both' | 'pee' | 'poo'> label="Vad passar det för?" value={use} onChange={setUse} options={[['pee', 'Kiss'], ['poo', 'Bajs'], ['both', 'Båda']]} />}
       {kind !== 'outdoor' && <Choice<Access | 'fee'> label="Finns det något krav?" value={rule} onChange={setRule} options={[['open', 'Inget'], ['fee', 'Kostar'], ['customers', 'För gäster'], ['code', 'Kod'], ['unknown', 'Vet inte']]} />}
+      <CommentField id="note" label="Något mer man bör veta? (frivilligt)" value={comment} onChange={setComment} />
       {!isShared && <p className="muted">Testläge: stället sparas bara i den här webbläsaren.</p>}
       {state === 'failed' && <p className="notice" role="alert">Det gick inte att spara. Försök igen.</p>}
       <button className="primary" disabled={state === 'busy'}>{state === 'busy' ? 'Sparar …' : 'Lägg till stället'}</button>

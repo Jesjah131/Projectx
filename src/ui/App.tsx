@@ -29,6 +29,12 @@ export function App() {
   const [ask, setAsk] = useState<{ id: string; name: string } | null>(() => pendingVisit());
   const [target, setTarget] = useState<PlaceWithStatus | null>(null);
   const [follow, setFollow] = useState(true);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
   const nav = useRoute(target);
   const { places, error, offline, loading, reload } = usePlaces(view, app.searchRadiusM);
 
@@ -94,8 +100,10 @@ export function App() {
         <AddPin />
         <AddressSearch near={view} onPick={(p) => { setView(p); setFocus([p]); }} />
         <div className="bottom">
-          <AddPlace at={view} onCancel={() => setAdding(false)} onSave={async (draft) => {
+          <AddPlace at={view} onCancel={() => setAdding(false)} onSave={async (draft, comment) => {
             const p = await contributions.addPlace(draft);
+            // Stället är redan sparat: ett nytt försök skulle ge en dubblett.
+            if (comment) await contributions.addComment(p.id, comment).catch(() => setToast('Stället är sparat, men inte kommentaren. Skriv den igen på kortet.'));
             setFilters([]); setQuery(''); setSelectedId(p.id); setFocus([p]); setAdding(false); reload();
           }} />
         </div>
@@ -117,21 +125,23 @@ export function App() {
         </header>
 
         <div className="bottom">
+          {toast && <p className="toast" role="status">{toast}</p>}
           {ask && <AskBar key={ask.id} name={ask.name} onClose={closeAsk}
             onVote={async (value, reason) => { await contributions.vote({ placeId: ask.id, value, reason }); clearVisit(); reload(); }} />}
           <div className="row actions">
             <button className="go" onClick={() => void go()}><Icon name="drop" size={24} flip />{app.goLabel}</button>
-            <span className="row">
+            <span className="side">
               <button className="round" aria-label="Visa min plats" onClick={() => void locate()}><Icon name="locate" /></button>
-              <button className="round" aria-label="Lägg till ställe" onClick={() => addAt(view)}><Icon name="plus" /></button>
+              <button className="addbtn" onClick={() => addAt(view)}><Icon name="plus" />Lägg till toalett</button>
             </span>
           </div>
-          {selected ? <PlaceCard place={selected} from={me} onRoute={() => startRoute(selected)} onRate={() => setAsk({ id: selected.id, name: selected.name })} />
+          {selected ? <PlaceCard key={selected.id} place={selected} onOpen={() => setSelectedId(selected.id)} from={me} onRoute={() => startRoute(selected)} onRate={() => setAsk({ id: selected.id, name: selected.name })} />
             : loading ? <section className="card"><p role="status">Letar ställen …</p></section>
             : error ? <section className="card"><h1>Kartans ställen gick inte att hämta</h1><p className="muted">Kontrollera uppkopplingen och försök igen.</p><button className="primary" onClick={reload}>Försök igen</button></section>
             : <section className="card"><h1>Inget ställe här</h1>
-                <p className="muted">{filters.length || query ? 'Ta bort ett filter eller sök på något annat.' : 'Vi känner inte till något inom 3 km. Dra i kartan eller lägg till ett.'}</p>
+                <p className="muted">{filters.length || query ? 'Ta bort ett filter eller sök på något annat. Saknas stället kan du lägga till det.' : 'Vi känner inte till något inom 3 km. Vet du ett? Lägg till det, så hjälper du nästa person.'}</p>
                 {(filters.length > 0 || query) && <button className="primary" onClick={() => { setFilters([]); setQuery(''); }}>Visa alla ställen</button>}
+                <button className={filters.length || query ? 'soft' : 'primary'} onClick={() => addAt(view)}>Lägg till ett ställe här</button>
               </section>}
         </div>
       </>}

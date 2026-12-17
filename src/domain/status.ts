@@ -16,7 +16,7 @@ export interface Status {
   down: number;
 }
 
-function ago(at: number, now: number): string {
+export function ago(at: number, now: number): string {
   const start = (t: number) => new Date(t).setHours(0, 0, 0, 0);
   const days = Math.round((start(now) - start(at)) / DAY);
   if (days <= 0) return 'i dag';

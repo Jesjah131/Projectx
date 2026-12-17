@@ -8,6 +8,7 @@ Svensk toalettkarta, mobil först. Skriv gränssnitt, kommentarer och svar på s
 - Efter "Visa vägen" ställs EN fråga nästa gång appen öppnas. Tumme ner ger en frivillig följdfråga. Inga pushnotiser, ingen plats i bakgrunden.
 - Filtret "Sitta" döljer pissoarer och utomhus. Fråga aldrig om kön.
 - Krav (kostar, gäst, kod) syns på nålen och i kortet. Gästtoaletter föreslås sist.
+- Kommentarer: högst 200 tecken, inga länkar, utan namn. Tumme upp och ner. Den med flest tummar upp syns direkt på kortet. Läs dem bara via `get_comments`.
 - Ställen utomhus visas som andra, med texten om eget ansvar.
 - Ett ställe döljs när tre olika personer rapporterat att det inte går att använda, efter senaste tumme upp. Regler: `src/domain/status.ts`.
 - Gissa aldrig: okänt pris är inte gratis, okänd åtkomst är inte öppen.
