@@ -28,6 +28,15 @@ export function restriction(p: Place): string | null {
   return parts.length ? parts.join(' ') : null;
 }
 
+/** Samma krav i ett par ord, till den lilla panelen. */
+export function shortRestriction(p: Place): string | null {
+  const parts: string[] = [];
+  if (p.access === 'customers') parts.push('Bara för gäster');
+  if (p.access === 'code') parts.push('Kod krävs');
+  if (p.fee) parts.push(p.price ? `Kostar ${p.price}` : 'Kostar pengar');
+  return parts.length ? parts.join(', ') : null;
+}
+
 /** Närmast först, men ställen med krav på att handla kommer efter alla andra. */
 export function nearest<T extends Place>(places: T[], from: LatLng, radiusM = Infinity): T | null {
   let best: T | null = null;

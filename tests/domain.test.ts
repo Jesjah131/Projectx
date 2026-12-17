@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { fromOsm } from '../src/data/osm.ts';
 import { tileKey, tilesAround } from '../src/data/tiles.ts';
 import { distanceM } from '../src/domain/geo.ts';
-import { badge, matches, nearest } from '../src/domain/places.ts';
+import { badge, matches, nearest, shortRestriction } from '../src/domain/places.ts';
 import { cleanComment, commentProblem, sortComments, type Comment } from '../src/domain/comments.ts';
 import { addVote, summarize } from '../src/domain/status.ts';
 import type { Place, Vote } from '../src/domain/types.ts';
@@ -26,6 +26,11 @@ describe('filter', () => {
     expect(matches(place({ fee: null }), ['free'])).toBe(false);
     expect(matches(place({ access: 'customers' }), ['free'])).toBe(false);
   });
+});
+
+it('kort krav till den lilla panelen', () => {
+  expect(shortRestriction(place())).toBeNull();
+  expect(shortRestriction(place({ access: 'code', fee: true, price: '10 kr' }))).toBe('Kod krävs, Kostar 10 kr');
 });
 
 describe('närmast', () => {

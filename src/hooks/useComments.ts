@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { contributions } from '../data/index.ts';
 import type { Comment, CommentVote } from '../domain/comments.ts';
 
-/** Kommentarerna för ett ställe. null = inte hämtade än. */
-export function useComments(placeId: string) {
+/** Kommentarerna för ett ställe. Hämtas först när placeId är satt, så att man kan kika runt utan onödiga anrop. */
+export function useComments(id: string | null) {
+  const placeId = id ?? '';
+  /** null = inte hämtade än. */
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -12,8 +14,9 @@ export function useComments(placeId: string) {
   }, [placeId]);
 
   useEffect(() => {
+    if (!placeId) return;
     let current = true;
-    contributions.comments(placeId).then((c) => { if (current) setComments(c); }, () => { if (current) setFailed(true); });
+    contributions.comments(placeId).then((c) => { if (current) { setComments(c); setFailed(false); } }, () => { if (current) setFailed(true); });
     return () => { current = false; };
   }, [placeId]);
 

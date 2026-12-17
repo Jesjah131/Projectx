@@ -25,6 +25,7 @@ export function App() {
   const [filters, setFilters] = useState<Filter[]>([]);
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
   const [ask, setAsk] = useState<{ id: string; name: string } | null>(() => pendingVisit());
   const [target, setTarget] = useState<PlaceWithStatus | null>(null);
@@ -94,7 +95,7 @@ export function App() {
     <main className={adding ? 'adding' : ''}>
       <MapView focus={focus} me={nav.position ?? me} places={pins} selectedId={adding ? null : (target ?? selected)?.id ?? null}
         onSelect={(id) => { if (!adding && !target) select(id); }} onMove={(c) => { if (!target) setView(c); }} onLongPress={(p) => { if (!target) addAt(p); }} placing={adding}
-        route={nav.route?.points ?? null} follow={target && follow ? nav.position : null} onDrag={() => setFollow(false)} />
+        route={nav.route?.points ?? null} follow={target && follow ? nav.position : null} onDrag={() => { setFollow(false); setExpanded(false); }} />
 
       {adding ? <>
         <AddPin />
@@ -135,7 +136,7 @@ export function App() {
               <button className="addbtn" onClick={() => addAt(view)}><Icon name="plus" />Lägg till toalett</button>
             </span>
           </div>
-          {selected ? <PlaceCard key={selected.id} place={selected} onOpen={() => setSelectedId(selected.id)} from={me} onRoute={() => startRoute(selected)} onRate={() => setAsk({ id: selected.id, name: selected.name })} />
+          {selected ? <PlaceCard key={selected.id} place={selected} expanded={expanded} onExpand={setExpanded} onOpen={() => setSelectedId(selected.id)} from={me} onRoute={() => startRoute(selected)} onRate={() => setAsk({ id: selected.id, name: selected.name })} />
             : loading ? <section className="card"><p role="status">Letar ställen …</p></section>
             : error ? <section className="card"><h1>Kartans ställen gick inte att hämta</h1><p className="muted">Kontrollera uppkopplingen och försök igen.</p><button className="primary" onClick={reload}>Försök igen</button></section>
             : <section className="card"><h1>Inget ställe här</h1>
